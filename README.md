@@ -11,8 +11,13 @@ Cliqueur automatique pour Windows 10 / 11 : boutons à position fixe, détection
 
 ## Compiler
 
-Il faut le SDK .NET et le kit Windows SDK 10 (pour la lecture de texte) :
+Rien à installer : Windows 10 / 11 suffit (.NET Framework 4.8 et la lecture de texte sont déjà dans Windows).
 
-    powershell -ExecutionPolicy Bypass -File build.ps1
+    powershell -ExecutionPolicy Bypass -File build.ps1            -> dist\AutoClic.exe (config perso intégrée)
+    powershell -ExecutionPolicy Bypass -File build.ps1 -Client    -> + dist\AutoClic-client.exe (sans config)
+    powershell -ExecutionPolicy Bypass -File build.ps1 -Tests     -> + tests
 
-`dist\AutoClic\` contient l'édition perso (configs de `src/presets/`), `dist\client\` l'édition sans config.
+Un seul fichier : l'exe n'a besoin de rien à côté de lui (réglages, images et journal dans `%LOCALAPPDATA%\AutoClic`).
+Au premier lancement, `build.ps1` télécharge le compilateur C# officiel de Microsoft (paquet NuGet
+`Microsoft.Net.Compilers.Toolset`, version figée, empreinte SHA-256 vérifiée) dans `build\`, une seule fois.
+Les réglages d'une ancienne version portable (`dist\AutoClic\boutons.json`) y sont copiés automatiquement.
