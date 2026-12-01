@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Tests d'Auto Clic : petit programme console, code de sortie = nombre d'échecs.
-       dotnet run --project tests\AutoClic.Tests -->
+       Lancer : dotnet run, dans le dossier tests\AutoClic.Tests -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net48</TargetFramework>
