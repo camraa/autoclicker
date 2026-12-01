@@ -40,6 +40,12 @@ internal sealed class RemoteControl
 
         int gen = Interlocked.Increment(ref _generation);
         if (!enabled || !(alerts.Service is AlertSettings.Ntfy or AlertSettings.Telegram)) return;
+        if (alerts.Service == AlertSettings.Ntfy && AlertSettings.IsWeakTopic(alerts.NtfyTopic))
+        {
+            // Sujet devinable : n'importe qui pourrait piloter Auto Clic. On n'écoute pas.
+            Log.Info("Télécommande coupée : sujet ntfy trop facile à deviner (Paramètres > Alertes > « Nouveau »)");
+            return;
+        }
         _thread = new Thread(() => Loop(gen)) { IsBackground = true, Name = "AutoClic.Telecommande", Priority = ThreadPriority.BelowNormal };
         _thread.Start();
         Log.Info($"Télécommande active ({alerts.Service})");

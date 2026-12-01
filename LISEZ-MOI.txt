@@ -78,10 +78,12 @@ DÉTECTION AUTO (autant de boutons que tu veux)
    - enchaînement : actif seulement juste après un autre bouton (voir plus bas).
 8. Coche "Détection auto", puis F10.
 
-Ressemblance minimum (75 % conseillé) :
-- le bouton n'est pas reconnu -> baisse (65, 60...)
-- ça agit sur des choses qui ressemblent mais ne sont pas le bouton -> monte (85),
+Ressemblance minimum (88 % conseillé) :
+- le bouton n'est pas reconnu -> baisse (80, 75...)
+- ça agit sur des choses qui ressemblent mais ne sont pas le bouton -> monte (92),
   remplis la case texte, ou limite la zone (⚙).
+Après une action, le programme attend que le bouton disparaisse de l'écran
+(au plus 8 s) avant d'agir de nouveau dessus : pas de double clic par erreur.
 
 Limites :
 - Si le jeu est en "plein écran exclusif", Windows peut ne rien voir de l'image :
@@ -118,7 +120,11 @@ Trois services gratuits au choix :
   mets le même nom de sujet dans Paramètres > Téléphone. Pas de compte.
   ATTENTION : le sujet est public. N'importe qui connaissant son nom peut lire
   tes alertes (et voir tes captures d'écran si tu les joins). Choisis un nom
-  impossible à deviner (bouton "Nouveau"), surtout si tu joins les captures.
+  impossible à deviner (bouton "Nouveau"). Avec les captures, la surveillance
+  ou la télécommande, un sujet de moins de 12 caractères ou sans chiffre est
+  refusé.
+  Réseau coupé : les alertes sont gardées (30 min, 10 au plus) et envoyées
+  dès que ça repasse.
 - Telegram (le plus privé) : crée un bot avec @BotFather, colle son code,
   envoie /start à ton bot puis clique "Trouver".
 - Discord : colle l'adresse d'un webhook de ton serveur.

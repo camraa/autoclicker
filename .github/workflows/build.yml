@@ -1,0 +1,28 @@
+# Compilation des deux éditions + tests, à chaque envoi et sur chaque pull request (Windows).
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilation (éditions perso et client)
+        shell: pwsh
+        run: ./build.ps1
+      - name: Tests
+        shell: pwsh
+        run: |
+          dotnet run --project tests/AutoClic.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { throw "$LASTEXITCODE échec(s)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoClic-client
+          path: dist/AutoClic-*-client.zip
+          retention-days: 14

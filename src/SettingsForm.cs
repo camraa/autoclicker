@@ -361,7 +361,7 @@ internal sealed class SettingsForm : MacForm
     void UpdateTopicWarning()
     {
         string t = _ntfyTopic.Text.Trim();
-        bool weak = t.Length < 10 || !t.Any(char.IsDigit);
+        bool weak = AlertSettings.IsWeakTopic(t);
         _topicWarning.Text = t.Length == 0 ? "Choisis un sujet (ou clique « Nouveau »)."
                            : weak ? "Ce sujet est facile à deviner : n'importe qui pourrait lire tes alertes et voir tes captures."
                            : "Sujet difficile à deviner : parfait.";
@@ -586,6 +586,14 @@ internal sealed class SettingsForm : MacForm
         {
             ShowPage(6);
             MacAlert.Info(this, "Quel jeu ?", "Choisis la fenêtre du jeu dans la liste (lance-le d'abord, puis « Actualiser la liste »).");
+            return false;
+        }
+        if (_config.Alerts.WeakTopicExposed(_config.Remote, _config.MonitorMin > 0))
+        {
+            ShowPage(3);
+            MacAlert.Info(this, "Sujet trop facile à deviner",
+                "Avec ce sujet ntfy, n'importe qui pourrait voir tes captures d'écran ou envoyer des commandes à Auto Clic.\n\n" +
+                "Clique « Nouveau » à côté du sujet (au moins 12 caractères dont un chiffre), puis abonne ton téléphone au nouveau sujet.");
             return false;
         }
         _config.PauseOutsideGame = _gamePause.Checked;

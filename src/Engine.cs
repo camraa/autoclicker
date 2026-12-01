@@ -98,6 +98,8 @@ internal sealed class Engine
     const double DetectMaxAge = 1.5;         // une image vue il y a plus longtemps n'est plus utilisée
     const double PhotoEvery = 5;             // au plus une photo toutes les 5 s par bouton
     const double PhoneEvery = 60;            // au plus une alerte par minute pour un même évènement
+    const double GoneWait = 8;               // après une action, le bouton doit disparaître avant la suivante (au plus 8 s)
+    const double MacroKeyGap = 0.1;          // entre deux touches de la macro
 
     /// <summary>Levés depuis les fils du moteur : l'interface doit repasser sur son propre fil.</summary>
     public event Action<bool> RunningChanged;
@@ -124,6 +126,10 @@ internal sealed class Engine
     volatile RunDetection _runDetect;
     int _index;
     double _nextClick, _nextKeys, _nextMouse, _nextStatus, _stopAfter, _lastActivity, _runStart;
+    // Macro pas à pas : une touche par tour de boucle, sans bloquer les clics entre deux touches
+    int _macroStep = -1;
+    double _macroStepAt, _macroStart;
+    bool _macroOk;
     double _nextMonitor = double.MaxValue;
     int _monitorMinSeen = -1;
     DateTime? _stopAtWall;
@@ -146,6 +152,12 @@ internal sealed class Engine
         public double[] LastClick { get; } = Enumerable.Repeat(double.MinValue, targets.Length).ToArray();
         public double[] LastPhoto { get; } = Enumerable.Repeat(double.MinValue, targets.Length).ToArray();
         public double[] CooldownUntil { get; } = new double[targets.Length];
+        /// <summary>
+        /// Après une action, le bouton doit d'abord disparaître de l'écran (évite d'agir deux fois sur le même
+        /// bouton encore affiché). Au bout de <see cref="GoneWait"/> s, on peut recommencer quand même.
+        /// </summary>
+        public bool[] MustDisappear { get; } = new bool[targets.Length];
+        public double[] GoneDeadline { get; } = new double[targets.Length];
         /// <summary>Pour ne noter qu'une fois « image vue mais texte pas lu ».</summary>
         public bool[] TextMissLogged { get; } = new bool[targets.Length];
         /// <summary>Pour chaque bouton enchaîné : l'index du bouton précédent (-1 = toujours actif).</summary>
@@ -329,6 +341,8 @@ internal sealed class Engine
                                 run.TextMissLogged[i] = true;
                             }
                         }
+                        // Capture faite après la dernière action et bouton absent : il a bien disparu
+                        if (found == null && start > Volatile.Read(ref run.LastClick[i])) Volatile.Write(ref run.MustDisappear[i], false);
                         Volatile.Write(ref run.Seen[i], found);
                     }
                 }
@@ -383,6 +397,7 @@ internal sealed class Engine
         _run = points;
         _runDetect = new RunDetection(targets);
         _index = 0;
+        _macroStep = -1;
         Interlocked.Exchange(ref _clicks, 0);
         Volatile.Write(ref _pausedUntil, 0);
         _inputRefused = false;
@@ -457,6 +472,7 @@ internal sealed class Engine
             _wasPaused = false;
             double now = Now;
             _nextClick = now;
+            _macroStep = -1;
             _lastActivity = now;
             Log.Info("Fin de la pause");
             Raise(Notice, "Auto Clic : reprise");
@@ -469,7 +485,10 @@ internal sealed class Engine
             var p = points[_index];
             ReportInput(Input.Click(p.X, p.Y));
             Interlocked.Increment(ref _clicks);
-            _nextClick = Now + p.Delay;            // temps propre à ce bouton
+            // Échéance fixe (temps propre à ce bouton) : le temps pris par le clic ne s'ajoute plus à chaque cycle.
+            // Gros retard (PC ralenti, mise en veille) : on repart de maintenant, sans rafale de rattrapage.
+            _nextClick += p.Delay;
+            if (_nextClick < Now - 1) _nextClick = Now;
             _index = (_index + 1) % points.Length;
         }
 
@@ -478,16 +497,25 @@ internal sealed class Engine
 
         if (s.Macro)
         {
-            if (Now >= _nextKeys)
+            // Touches de la macro : une par tour de boucle, espacées de 0,1 s. Avant, toute la séquence
+            // (Thread.Sleep compris) bloquait la boucle et retardait les clics.
+            if (_macroStep < 0 && Now >= _nextKeys) { _macroStep = 0; _macroOk = true; _macroStart = _nextKeys; _macroStepAt = Now; }
+            if (_macroStep >= 0 && Now >= _macroStepAt)
             {
-                bool ok = true;
-                for (int i = 0; i < s.MacroKeys.Length; i++)
+                var keys = s.MacroKeys;
+                if (_macroStep < keys.Length)
                 {
-                    if (i > 0) Thread.Sleep(100);
-                    ok &= Input.Combo(s.MacroKeys[i].Keys);
+                    _macroOk &= Input.Combo(keys[_macroStep].Keys);
+                    _macroStep++;
+                    _macroStepAt = Now + MacroKeyGap;
                 }
-                ReportInput(ok);
-                _nextKeys = Now + s.MacroKeysEvery;
+                if (_macroStep >= keys.Length)
+                {
+                    ReportInput(_macroOk);
+                    _macroStep = -1;
+                    _nextKeys = _macroStart + s.MacroKeysEvery;      // échéance fixe, comme les clics
+                    if (_nextKeys < Now) _nextKeys = Now + s.MacroKeysEvery;
+                }
             }
             if (Now >= _nextMouse)
             {
@@ -641,6 +669,8 @@ internal sealed class Engine
             double now = Now;
             // Vu avant la dernière action (capture déjà en cours), trop ancien, ou en pause : on ignore
             if (seen.SeenAt <= run.LastClick[i] || now - seen.SeenAt > DetectMaxAge || now < run.CooldownUntil[i]) continue;
+            // Même bouton encore affiché depuis la dernière action : on attend qu'il disparaisse
+            if (Volatile.Read(ref run.MustDisappear[i]) && now < run.GoneDeadline[i]) continue;
             if (!run.Active(i, now)) continue;
             var target = run.Targets[i];
 
@@ -667,6 +697,8 @@ internal sealed class Engine
             _lastActivity = Now;
             _idleReported = false;
             Volatile.Write(ref run.CooldownUntil[i], Now + target.Delay);
+            run.GoneDeadline[i] = Now + GoneWait;
+            Volatile.Write(ref run.MustDisappear[i], true);
             Volatile.Write(ref run.Seen[i], null);
 
             string what = (target.Text == null ? "" : $", texte « {target.Text} »") +

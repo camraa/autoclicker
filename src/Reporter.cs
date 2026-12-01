@@ -29,8 +29,16 @@ internal static class Phone
     }
 
     /// <summary>Renvoie null si c'est parti, sinon le message d'erreur.</summary>
-    public static string Send(AlertSettings s, string title, string message, byte[] jpeg)
+    public static string Send(AlertSettings s, string title, string message, byte[] jpeg) => Send(s, title, message, jpeg, out _);
+
+    /// <summary>
+    /// Comme <see cref="Send(AlertSettings,string,string,byte[])"/> ; <paramref name="retry"/> = vrai si l'échec vient
+    /// du réseau ou du serveur (coupure, délai dépassé, erreur 5xx, 429) : renvoyer plus tard a une chance de marcher.
+    /// Faux pour une erreur de réglage (sujet vide, code du bot refusé...).
+    /// </summary>
+    public static string Send(AlertSettings s, string title, string message, byte[] jpeg, out bool retry)
     {
+        retry = false;
         try
         {
             HttpResponseMessage response = s.Service switch
@@ -44,11 +52,14 @@ internal static class Phone
             using (response)
             {
                 if (response.IsSuccessStatusCode) return null;
+                int code = (int)response.StatusCode;
+                retry = code >= 500 || code == 429;
                 string body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 return $"{(int)response.StatusCode} {response.ReasonPhrase} {Shorten(body)}";
             }
         }
-        catch (Exception ex) { return ex.GetBaseException().Message; }
+        catch (InvalidOperationException ex) { return ex.Message; }                          // réglage manquant
+        catch (Exception ex) { retry = true; return ex.GetBaseException().Message; }       // réseau, délai dépassé
     }
 
     static HttpResponseMessage SendNtfy(AlertSettings s, string title, string message, byte[] jpeg)
@@ -164,6 +175,18 @@ internal sealed class Report
 internal sealed class Reporter
 {
     const int MaxPhotos = 300;
+    const int MaxPending = 10;                         // alertes gardées pendant une coupure réseau
+    static readonly TimeSpan PendingMaxAge = TimeSpan.FromMinutes(30);
+    const int RetryEveryMs = 20_000;
+
+    /// <summary>Alerte pas encore envoyée (réseau coupé) : renvoyée dès que ça repasse.</summary>
+    sealed class Pending
+    {
+        public string Title, Message;
+        public byte[] Jpeg;
+        public DateTime At;
+    }
+    readonly List<Pending> _pending = [];
     readonly BlockingCollection<Report> _queue = new(new ConcurrentQueue<Report>(), 50);
     volatile AlertSettings _alerts = new();
     Thread _thread;
@@ -191,14 +214,50 @@ internal sealed class Reporter
     {
         try
         {
-            foreach (var r in _queue.GetConsumingEnumerable())
+            while (!_queue.IsCompleted)
             {
-                try { Handle(r); }
-                catch (Exception ex) { Log.Error("rapport", ex); }
-                finally { r.Photo?.Dispose(); }
+                // Avec des alertes en attente, on se réveille régulièrement pour les renvoyer
+                if (_queue.TryTake(out var r, _pending.Count > 0 ? RetryEveryMs : Timeout.Infinite))
+                {
+                    try { Handle(r); }
+                    catch (Exception ex) { Log.Error("rapport", ex); }
+                    finally { r.Photo?.Dispose(); }
+                }
+                try { RetryPending(); }
+                catch (Exception ex) { Log.Error("renvoi des alertes", ex); }
             }
         }
         catch (Exception ex) { Log.Error("rapports", ex); }
+    }
+
+    void Keep(string title, string message, byte[] jpeg)
+    {
+        if (_pending.Count >= MaxPending)
+        {
+            Log.Info($"Alerte abandonnée (réseau coupé, trop d'alertes en attente) : {_pending[0].Title}");
+            _pending.RemoveAt(0);
+        }
+        _pending.Add(new Pending { Title = title, Message = message, Jpeg = jpeg, At = DateTime.Now });
+    }
+
+    /// <summary>Renvoie les alertes en attente, dans l'ordre ; s'arrête au premier échec (réseau toujours coupé).</summary>
+    void RetryPending()
+    {
+        var alerts = _alerts;
+        while (_pending.Count > 0)
+        {
+            var p = _pending[0];
+            if (DateTime.Now - p.At > PendingMaxAge || !alerts.Enabled)
+            {
+                Log.Info($"Alerte abandonnée (pas envoyée en {PendingMaxAge.TotalMinutes:0} min) : {p.Title}");
+                _pending.RemoveAt(0);
+                continue;
+            }
+            string error = Phone.Send(alerts, p.Title, $"{p.Message} (envoyée en retard : évènement de {p.At:HH:mm})", p.Jpeg, out bool retry);
+            if (error != null && retry) return;
+            _pending.RemoveAt(0);
+            Log.Info(error == null ? $"Alerte envoyée après la coupure : {p.Title}" : $"Alerte pas envoyée ({p.Title}) : {error}");
+        }
     }
 
     void Handle(Report r)
@@ -219,8 +278,15 @@ internal sealed class Reporter
         if (send)
         {
             byte[] jpeg = withPhoto && r.Photo != null ? ToJpeg(r.Photo, 1280, 70) : null;
-            string error = Phone.Send(alerts, r.Title, r.Message, jpeg);
-            if (error != null) Log.Info($"Alerte téléphone pas envoyée ({r.Title}) : {error}");
+            string error = Phone.Send(alerts, r.Title, r.Message, jpeg, out bool retry);
+            if (error == null) return;
+            if (retry)
+            {
+                // Réseau coupé : gardée et renvoyée dès que ça repasse (au lieu d'être perdue)
+                if (_pending.Count == 0) Log.Info($"Alerte téléphone pas envoyée ({r.Title}) : {error}. Nouvel essai toutes les {RetryEveryMs / 1000} s.");
+                Keep(r.Title, r.Message, jpeg);
+            }
+            else Log.Info($"Alerte téléphone pas envoyée ({r.Title}) : {error}");
         }
     }
 
