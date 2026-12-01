@@ -115,6 +115,18 @@ internal sealed class TextFinder
         return words;
     }
 
+    /// <summary>
+    /// Pour les tests : le texte cherché est-il trouvé dans ces lignes (chaque ligne = ses mots, comme les lit l'OCR) ?
+    /// </summary>
+    internal static bool Matches(string query, params string[][] lines)
+    {
+        var words = new List<Word>();
+        for (int l = 0; l < lines.Length; l++)
+            for (int w = 0; w < lines[l].Length; w++)
+                words.Add(new Word(lines[l][w], new Rectangle(w * 100, l * 40, 90, 30), l));
+        return BestMatch(words, query) != null;
+    }
+
     /// <summary>Les mots consécutifs (sur une même ligne) qui ressemblent le plus au texte cherché.</summary>
     static Rectangle? BestMatch(List<Word> words, string query)
     {

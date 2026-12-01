@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace AutoClic;
@@ -221,12 +222,37 @@ internal sealed class AlertSettings
     /// <summary>Télécommande active (copié depuis la config, pour ajouter les boutons aux notifications).</summary>
     public bool RemoteButtons { get; set; }
 
+    /// <summary>
+    /// Nouveau sujet ntfy : 16 caractères tirés au sort par le générateur cryptographique de Windows (80 bits).
+    /// (Avant : System.Random, qui ne donnait que 4 milliards de sujets possibles.)
+    /// </summary>
     public static string NewTopic()
     {
-        const string chars = "abcdefghijkmnpqrstuvwxyz23456789";
-        var rnd = new Random(Guid.NewGuid().GetHashCode());
-        return "autoclic-" + new string(Enumerable.Range(0, 12).Select(_ => chars[rnd.Next(chars.Length)]).ToArray());
+        const string chars = "abcdefghijkmnpqrstuvwxyz23456789";   // 32 caractères : 256 % 32 == 0, aucun biais
+        var bytes = new byte[16];
+        using var rng = RandomNumberGenerator.Create();
+        string t;
+        do
+        {
+            rng.GetBytes(bytes);
+            t = new string(bytes.Select(b => chars[b % chars.Length]).ToArray());
+        } while (!t.Any(char.IsDigit));        // ~1 fois sur 100 sans chiffre : on retire (sinon jugé faible)
+        return "autoclic-" + t;
     }
+
+    /// <summary>
+    /// Sujet facile à deviner : n'importe qui pourrait lire les alertes et les captures, ou envoyer des commandes.
+    /// Il faut au moins 12 caractères dont un chiffre (le bouton « Nouveau » en donne 25).
+    /// </summary>
+    public static bool IsWeakTopic(string topic)
+    {
+        string t = (topic ?? "").Trim();
+        return t.Length < 12 || !t.Any(char.IsDigit);
+    }
+
+    /// <summary>Sujet ntfy trop faible alors que des captures ou la télécommande passent par lui.</summary>
+    public bool WeakTopicExposed(bool remote, bool captures) =>
+        Service == Ntfy && (remote || captures || Photo) && IsWeakTopic(NtfyTopic);
 }
 
 /// <summary>Contenu de boutons.json (compatible avec l'ancienne version).</summary>
@@ -235,8 +261,11 @@ internal sealed class Config
 {
     public const double DefaultDelay = 1.0, MinDelay = 0.1, MaxDelay = 3600;
     public const double DefaultImageDelay = 2.0, MinImageDelay = 0.5;
-    // Ressemblance = % (pondéré) des pixels qui correspondent ; 75 laisse de la place aux marges grossières
-    public const int DefaultSimilarity = 75, MinSimilarity = 40, MaxSimilarity = 99;
+    // Ressemblance = % (pondéré) des pixels qui correspondent. 88 : les vrais clics sur le bouton habituel sont
+    // presque tous à 90 % ou plus, les clics douteux étaient entre 75 et 85 % (voir AUDIT.md).
+    public const int DefaultSimilarity = 88, MinSimilarity = 40, MaxSimilarity = 99;
+    // Alerte « plus rien ne se passe » : 25 min (avec 10, une alerte à chaque partie : médiane 14,8 min entre deux boutons)
+    public const int DefaultIdleMin = 25;
 
     [DataMember(Name = "Macro", Order = 1)] bool? _macro = true;
     [DataMember(Name = "Boutons", Order = 2)] List<ClickPoint> _boutons = [];
@@ -252,7 +281,7 @@ internal sealed class Config
     [DataMember(Name = "ArretApresMin", Order = 12)] int? _stopAfterMin = 0;
     [DataMember(Name = "ArretA", Order = 13, EmitDefaultValue = false)] string _stopAt;
     [DataMember(Name = "Photos", Order = 14)] bool? _photos = true;
-    [DataMember(Name = "InactiviteMin", Order = 15)] int? _idleMin = 10;
+    [DataMember(Name = "InactiviteMin", Order = 15)] int? _idleMin = DefaultIdleMin;
     [DataMember(Name = "Alertes", Order = 16)] AlertSettings _alerts = new();
     [DataMember(Name = "CaptureToutesMin", Order = 17)] int? _monitorMin = 0;
     [DataMember(Name = "CaptureSiArret", Order = 18)] bool? _monitorWhenStopped = false;
@@ -296,7 +325,7 @@ internal sealed class Config
     /// <summary>Garder des photos de l'écran (dossier captures) à chaque bouton détecté, inactivité, arrêt.</summary>
     public bool Photos { get => _photos ?? true; set => _photos = value; }
     /// <summary>Prévenir si aucun bouton n'a été détecté depuis ce nombre de minutes (0 = jamais).</summary>
-    public int IdleMin { get => (int)Clamp(_idleMin ?? 10, 0, 24 * 60); set => _idleMin = value; }
+    public int IdleMin { get => (int)Clamp(_idleMin ?? DefaultIdleMin, 0, 24 * 60); set => _idleMin = value; }
     public AlertSettings Alerts { get => _alerts ??= new AlertSettings(); set => _alerts = value; }
     /// <summary>Surveillance : envoyer une capture d'écran sur le téléphone toutes les X minutes (0 = jamais).</summary>
     public int MonitorMin { get => (int)Clamp(_monitorMin ?? 0, 0, 24 * 60); set => _monitorMin = value; }

@@ -19,6 +19,9 @@ internal static class Program
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => Log.Error("interface", e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("fatale", e.ExceptionObject as Exception);
+        // Fermetures « non propres » du journal : on note quand c'est Windows qui arrête tout
+        Microsoft.Win32.SystemEvents.SessionEnding += (_, e) =>
+            Log.Info(e.Reason == Microsoft.Win32.SessionEndReasons.SystemShutdown ? "Arrêt de Windows" : "Fermeture de la session Windows");
 
         Paths.Init(args);
 
