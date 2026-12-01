@@ -15,7 +15,9 @@ internal sealed class TrayApp : ApplicationContext
     readonly Engine _engine;
     readonly MenuForm _menu;
     readonly NotifyIcon _tray;
-    readonly ToolStripMenuItem _itemMenu, _itemToggle, _itemPause, _itemSettings;
+    readonly ToolStripMenuItem _itemMenu, _itemToggle, _itemPause, _itemSettings, _itemUpdate;
+    readonly System.Windows.Forms.Timer _updateTimer;
+    Version _announced;                         // nouvelle version déjà signalée (une seule bulle par version)
     readonly System.Windows.Forms.Timer _uiTimer;
     readonly RegisteredWaitHandle _showWait;
     readonly RemoteControl _remote;
@@ -35,7 +37,9 @@ internal sealed class TrayApp : ApplicationContext
         _itemToggle = new ToolStripMenuItem("Lancer", null, (_, _) => _engine.RequestToggle("menu de l'icône"));
         _itemPause = new ToolStripMenuItem("Pause 5 min", null, (_, _) => TogglePause());
         _itemSettings = new ToolStripMenuItem("Paramètres…", null, (_, _) => _menu.OpenSettings());
+        _itemUpdate = new ToolStripMenuItem("", null, (_, _) => OpenReleases()) { Visible = false };
         var menu = MacMenu.Create();
+        menu.Items.Add(_itemUpdate);
         menu.Items.Add(_itemMenu);
         menu.Items.Add(_itemToggle);
         menu.Items.Add(_itemPause);
@@ -46,6 +50,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripMenuItem("Envoyer une capture au téléphone", null, (_, _) => SendCapture()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Aide (mode d'emploi)", null, (_, _) => OpenHelp()));
+        menu.Items.Add(new ToolStripMenuItem("Rechercher une mise à jour", null, (_, _) => CheckForUpdate(manual: true)));
         menu.Items.Add(new ToolStripMenuItem("Ouvrir le dossier des réglages", null, (_, _) => SettingsForm.OpenFolder(Paths.DataDir)));
         menu.Items.Add(new ToolStripMenuItem("Ouvrir le journal", null, (_, _) => OpenLog()));
         menu.Items.Add(new ToolStripMenuItem("Ouvrir les photos", null, (_, _) => SettingsForm.OpenFolder(Paths.PhotosDir)));
@@ -55,6 +60,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _tray = new NotifyIcon { Icon = AppIcon.Small, ContextMenuStrip = menu, Visible = true };
         _tray.DoubleClick += (_, _) => ShowMenu();
+        _tray.BalloonTipClicked += (_, _) => { if (_announced != null) OpenReleases(); };
         UpdateTray();
 
         _engine.RunningChanged += running => Post(() => OnRunningChanged(running));
@@ -77,6 +83,11 @@ internal sealed class TrayApp : ApplicationContext
             catch (Exception ex) { Log.Error("minuterie", ex); }
         };
         _uiTimer.Start();
+
+        // Nouvelle version publiée ? 20 s après le démarrage, puis toutes les 6 h
+        _updateTimer = new System.Windows.Forms.Timer { Interval = 20_000 };
+        _updateTimer.Tick += (_, _) => { _updateTimer.Interval = 6 * 3600 * 1000; CheckForUpdate(manual: false); };
+        _updateTimer.Start();
 
         if (Config.FirstRun)
         {
@@ -148,6 +159,33 @@ internal sealed class TrayApp : ApplicationContext
         _itemSettings.Enabled = !running;
     }
 
+    async void CheckForUpdate(bool manual)
+    {
+        if (manual) Toast.Pop("Recherche d'une mise à jour…");
+        Version latest = await Updates.FetchLatestAsync();     // revient sur le fil de l'interface
+        if (_quitting) return;
+        if (latest == null) { if (manual) Toast.Pop("Vérification impossible (pas d'internet ?)", 3000); return; }
+        if (!Updates.IsNewer(latest, Updates.Current))
+        {
+            if (manual) Toast.Pop($"Auto Clic est à jour ({Updates.Current})", 2500);
+            return;
+        }
+        _itemUpdate.Text = $"Télécharger la version {latest}";
+        _itemUpdate.Visible = true;
+        if (manual) OpenReleases();
+        else if (_announced == null || latest > _announced)
+            _tray.ShowBalloonTip(10_000, $"Auto Clic {latest} est disponible",
+                "Clique ici pour la télécharger (tu as la " + Updates.Current + ").", ToolTipIcon.Info);
+        _announced = latest;
+        Log.Info($"Mise à jour : version {latest} disponible (installée : {Updates.Current})");
+    }
+
+    static void OpenReleases()
+    {
+        try { Process.Start(new ProcessStartInfo(Updates.ReleasesPage) { UseShellExecute = true }); }
+        catch (Exception ex) { Log.Error("page des versions", ex); }
+    }
+
     void SendCapture()
     {
         if (!_config.Alerts.Enabled) { Toast.Pop("Choisis d'abord un service dans Réglages > Téléphone", 3000); return; }
@@ -187,6 +225,7 @@ internal sealed class TrayApp : ApplicationContext
         if (_quitting) return;
         _quitting = true;
         _uiTimer.Stop();
+        _updateTimer.Stop();
         _remote.Stop();
         _engine.Shutdown();
         _showWait.Unregister(null);

@@ -55,6 +55,17 @@ internal static class Program
         Check("macro par défaut lisible (Alt ; Maj+Z ; Inser)", KeyCombo.TryParseList(Config.DefaultMacroKeys, out var keys, out _) && keys.Count == 3);
         Check("touche inconnue refusée", !KeyCombo.TryParseList("Alt ; Truc", out _, out string bad) && bad.Contains("Truc"));
 
+        // ---------- Mises à jour (Releases GitHub) ----------
+        Check("version lue dans un tag « v2.7.0 »", Updates.ParseVersion("v2.7.0") == new Version(2, 7, 0));
+        Check("version lue dans « 2.6.2.0 »", Updates.ParseVersion("2.6.2.0") == new Version(2, 6, 2));
+        Check("tag sans version : ignoré", Updates.ParseVersion("installateur") == null);
+        Check("tag_name lu dans la réponse de GitHub", Updates.LatestTag("{\"url\":\"x\",\"tag_name\": \"v2.8.1\",\"name\":\"Auto Clic 2.8.1\"}") == "v2.8.1");
+        Check("réponse sans tag_name : rien", Updates.LatestTag("{\"message\":\"Not Found\"}") == null);
+        Check("2.10.0 plus récente que 2.9.9", Updates.IsNewer(new Version(2, 10, 0), new Version(2, 9, 9)));
+        Check("même version : pas de mise à jour", !Updates.IsNewer(new Version(2, 7, 0), new Version(2, 7, 0)));
+        Check("version plus ancienne : pas de mise à jour", !Updates.IsNewer(new Version(2, 6, 2), new Version(2, 7, 0)));
+        Check("GitHub injoignable : pas de mise à jour", !Updates.IsNewer(null, new Version(2, 7, 0)));
+
         Console.WriteLine();
         Console.WriteLine(_fails == 0 ? "TOUT EST OK" : $"{_fails} ÉCHEC(S)");
         return _fails;
