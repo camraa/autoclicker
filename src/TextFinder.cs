@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
+using System.Threading;
+using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
+using Windows.Security.Cryptography;
 
 namespace AutoClic;
 
@@ -98,8 +100,9 @@ internal sealed class TextFinder
             }
         }
 
-        using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(bgra.AsBuffer(), BitmapPixelFormat.Bgra8, w, h, BitmapAlphaMode.Ignore);
-        var result = _engine.RecognizeAsync(bitmap).AsTask().GetAwaiter().GetResult();
+        // Types de Windows uniquement (pas d'AsBuffer / AsTask) : la compilation n'a besoin d'aucun kit Windows SDK
+        using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(CryptographicBuffer.CreateFromByteArray(bgra), BitmapPixelFormat.Bgra8, w, h, BitmapAlphaMode.Ignore);
+        var result = Wait(_engine.RecognizeAsync(bitmap));
 
         var words = new List<Word>();
         int line = 0;
@@ -125,6 +128,24 @@ internal sealed class TextFinder
             for (int w = 0; w < lines[l].Length; w++)
                 words.Add(new Word(lines[l][w], new Rectangle(w * 100, l * 40, 90, 30), l));
         return BestMatch(words, query) != null;
+    }
+
+    /// <summary>Attend la fin d'une opération Windows (20 s au plus) et renvoie son résultat.</summary>
+    static T Wait<T>(IAsyncOperation<T> op)
+    {
+        var done = new ManualResetEventSlim(false);      // pas de Dispose : Windows peut encore appeler Completed après un délai dépassé
+        op.Completed = (_, _) => done.Set();              // appelé tout de suite si c'est déjà fini
+        if (!done.Wait(TimeSpan.FromSeconds(20)))
+        {
+            op.Cancel();
+            throw new TimeoutException("Lecture du texte : pas de réponse de Windows en 20 s");
+        }
+        return op.Status switch
+        {
+            AsyncStatus.Completed => op.GetResults(),
+            AsyncStatus.Error => throw new InvalidOperationException("Lecture du texte impossible", op.ErrorCode),
+            _ => throw new OperationCanceledException("Lecture du texte annulée"),
+        };
     }
 
     /// <summary>Les mots consécutifs (sur une même ligne) qui ressemblent le plus au texte cherché.</summary>

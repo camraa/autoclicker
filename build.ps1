@@ -71,8 +71,8 @@ $desc = ($proj.Project.PropertyGroup | Where-Object { $_.Description } | Select-
 
 # ---------- Références : uniquement ce qui est déjà dans Windows ----------
 $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Runtime.Serialization.dll',
-          'System.Xml.dll', 'System.Net.Http.dll', 'System.Runtime.WindowsRuntime.dll', 'System.Runtime.dll',
-          'System.Threading.Tasks.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll') |
+          'System.Xml.dll', 'System.Net.Http.dll', 'System.Runtime.dll', 'System.Threading.Tasks.dll',
+          'System.Runtime.InteropServices.WindowsRuntime.dll') |
         ForEach-Object { Join-Path $fw $_ } | Where-Object { Test-Path $_ } | ForEach-Object { "/reference:$_" }
 $refs += Get-ChildItem $winmd -Filter '*.winmd' | ForEach-Object { "/reference:" + $_.FullName }
 $common = @('/nologo', '/noconfig', '/optimize+', '/deterministic', '/langversion:latest', '/nullable:disable',
