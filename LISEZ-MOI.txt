@@ -198,10 +198,10 @@ l'exe.
 POUR LE DÉVELOPPEUR
 -------------------
 src\            le code (C#, .NET Framework 4.8)
-build.ps1       reconstruit les deux éditions :
-                - perso  : dist\AutoClic\AutoClic.exe (avec la config AFK config auto farm)
-                - client : dist\client\AutoClic.exe et dist\AutoClic-<version>-client.zip
-                  (sans aucune config perso : à donner aux clients)
+build.ps1       compile UN SEUL fichier : dist\AutoClic.exe (avec la config AFK config auto farm)
                 powershell -ExecutionPolicy Bypass -File build.ps1
-                (nécessite le SDK .NET et le kit Windows SDK, pour la lecture de texte)
+                -Client : en plus dist\AutoClic-client.exe (sans config perso : à donner aux clients)
+                -Tests  : lance aussi les tests
+                Rien à installer : Windows 10 / 11 suffit. Le compilateur C# de Microsoft est
+                téléchargé une seule fois (22 Mo, empreinte vérifiée) dans build\.
 tools\          make-icon.ps1 redessine l'icône

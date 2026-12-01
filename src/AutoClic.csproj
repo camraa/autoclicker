@@ -42,16 +42,19 @@
   </ItemGroup>
 
   <!-- Lecture de texte : l'OCR intégré à Windows 10 / 11 (rien à embarquer dans l'exe).
-       Pour compiler il faut le kit Windows SDK (Windows.winmd) ; pour exécuter, rien. -->
+       Ses définitions (.winmd) sont déjà dans Windows (System32\WinMetadata) : aucun kit à installer.
+       Compilation sans Visual Studio ni SDK : build.ps1 (voir LISEZ-MOI). -->
   <PropertyGroup>
-    <WindowsKitMetadata>$(MSBuildProgramFiles32)\Windows Kits\10\UnionMetadata</WindowsKitMetadata>
-    <WindowsWinmd Condition="'$(WindowsWinmd)' == '' and Exists('$(WindowsKitMetadata)\10.0.26100.0\Windows.winmd')">$(WindowsKitMetadata)\10.0.26100.0\Windows.winmd</WindowsWinmd>
-    <WindowsWinmd Condition="'$(WindowsWinmd)' == '' and Exists('$(WindowsKitMetadata)\Facade\Windows.winmd')">$(WindowsKitMetadata)\Facade\Windows.winmd</WindowsWinmd>
+    <WinMetadata>$(SystemRoot)\System32\WinMetadata</WinMetadata>
     <NetFxDir>$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319</NetFxDir>
     <NetFxFacades>$(MSBuildProgramFiles32)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\Facades</NetFxFacades>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="Windows"><HintPath>$(WindowsWinmd)</HintPath><Private>false</Private></Reference>
+    <Reference Include="Windows.Foundation"><HintPath>$(WinMetadata)\Windows.Foundation.winmd</HintPath><Private>false</Private></Reference>
+    <Reference Include="Windows.Globalization"><HintPath>$(WinMetadata)\Windows.Globalization.winmd</HintPath><Private>false</Private></Reference>
+    <Reference Include="Windows.Graphics"><HintPath>$(WinMetadata)\Windows.Graphics.winmd</HintPath><Private>false</Private></Reference>
+    <Reference Include="Windows.Media"><HintPath>$(WinMetadata)\Windows.Media.winmd</HintPath><Private>false</Private></Reference>
+    <Reference Include="Windows.Storage"><HintPath>$(WinMetadata)\Windows.Storage.winmd</HintPath><Private>false</Private></Reference>
     <Reference Include="System.Runtime.WindowsRuntime"><HintPath>$(NetFxDir)\System.Runtime.WindowsRuntime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="System.Runtime"><HintPath>$(NetFxFacades)\System.Runtime.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="System.Runtime.InteropServices.WindowsRuntime"><HintPath>$(NetFxFacades)\System.Runtime.InteropServices.WindowsRuntime.dll</HintPath><Private>false</Private></Reference>

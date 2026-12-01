@@ -1,4 +1,5 @@
-# Compilation des deux éditions + tests, à chaque envoi et sur chaque pull request (Windows).
+# Compilation avec build.ps1 (exactement comme sur ton PC : rien d'autre que Windows) + tests,
+# à chaque envoi et sur chaque pull request.
 name: build
 
 on:
@@ -13,16 +14,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compilation (éditions perso et client)
-        shell: pwsh
-        run: ./build.ps1
-      - name: Tests
-        shell: pwsh
+      - name: Compilation (perso + client) et tests
+        shell: powershell
         run: |
-          dotnet run --project tests/AutoClic.Tests -c Release
-          if ($LASTEXITCODE -ne 0) { throw "$LASTEXITCODE échec(s)" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Client -Tests
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
           name: AutoClic-client
-          path: dist/AutoClic-*-client.zip
+          path: dist/AutoClic-client.exe
           retention-days: 14
