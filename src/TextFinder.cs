@@ -5,7 +5,6 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
-using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Security.Cryptography;
@@ -131,7 +130,7 @@ internal sealed class TextFinder
     }
 
     /// <summary>Attend la fin d'une opération Windows (20 s au plus) et renvoie son résultat.</summary>
-    static T Wait<T>(IAsyncOperation<T> op)
+    static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op)
     {
         var done = new ManualResetEventSlim(false);      // pas de Dispose : Windows peut encore appeler Completed après un délai dépassé
         op.Completed = (_, _) => done.Set();              // appelé tout de suite si c'est déjà fini
@@ -142,8 +141,8 @@ internal sealed class TextFinder
         }
         return op.Status switch
         {
-            AsyncStatus.Completed => op.GetResults(),
-            AsyncStatus.Error => throw new InvalidOperationException("Lecture du texte impossible", op.ErrorCode),
+            Windows.Foundation.AsyncStatus.Completed => op.GetResults(),
+            Windows.Foundation.AsyncStatus.Error => throw new InvalidOperationException("Lecture du texte impossible", op.ErrorCode),
             _ => throw new OperationCanceledException("Lecture du texte annulée"),
         };
     }
