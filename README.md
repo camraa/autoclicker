@@ -3,6 +3,8 @@
 Cliqueur automatique pour Windows 10 / 11 : boutons à position fixe, détection de boutons à l'écran
 (image et texte), macro de touches, alertes et télécommande sur téléphone. Interface façon macOS.
 
+**Télécharger** : **[AutoClic.exe](https://github.com/camraa/autoclicker/releases/latest/download/AutoClic.exe)** (avec ta config) · **[AutoClic-client.exe](https://github.com/camraa/autoclicker/releases/latest/download/AutoClic-client.exe)** (sans config, à donner). Un seul fichier, rien à installer.
+
 ![Menu](docs/menu.png)
 
 - Mode d'emploi : [LISEZ-MOI.txt](LISEZ-MOI.txt)
@@ -13,7 +15,8 @@ Cliqueur automatique pour Windows 10 / 11 : boutons à position fixe, détection
 
 Rien à installer : Windows 10 / 11 suffit (.NET Framework 4.8 et la lecture de texte sont déjà dans Windows).
 
-    powershell -ExecutionPolicy Bypass -File build.ps1            -> dist\AutoClic.exe (config perso intégrée)
+    Double-clic sur COMPILER.bat                                  -> dist\AutoClic.exe (config perso intégrée)
+    powershell -ExecutionPolicy Bypass -File build.ps1            -> pareil, en ligne de commande
     powershell -ExecutionPolicy Bypass -File build.ps1 -Client    -> + dist\AutoClic-client.exe (sans config)
     powershell -ExecutionPolicy Bypass -File build.ps1 -Tests     -> + tests
 
