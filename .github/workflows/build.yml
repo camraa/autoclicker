@@ -1,5 +1,6 @@
 # Compilation avec build.ps1 (exactement comme sur ton PC : rien d'autre que Windows) + tests,
-# à chaque envoi et sur chaque pull request.
+# à chaque envoi et sur chaque pull request. Sur main, les exe sont publiés dans la Release de la
+# version (src/AutoClic.csproj, <Version>) : rien à compiler pour les utiliser, on les télécharge.
 name: build
 
 on:
@@ -12,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Compilation (perso + client) et tests
@@ -22,6 +25,23 @@ jobs:
           Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
-          name: AutoClic-client
-          path: dist/AutoClic-client.exe
+          name: AutoClic
+          path: |
+            dist/AutoClic.exe
+            dist/AutoClic-client.exe
           retention-days: 14
+      - name: Publier les exe
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ver=$(grep -oP '<Version>\K[0-9.]+' src/AutoClic.csproj)
+          (cd dist && sha256sum AutoClic.exe AutoClic-client.exe > SHA256.txt)
+          if gh release view "v$ver" >/dev/null 2>&1; then
+            gh release upload "v$ver" dist/AutoClic.exe dist/AutoClic-client.exe dist/SHA256.txt --clobber
+          else
+            printf '%s\n\n%s\n' "AutoClic.exe : avec la config perso. AutoClic-client.exe : sans config, à donner." "Compilé par GitHub Actions à partir du code (commit ${GITHUB_SHA:0:7}). Non signé : SmartScreen peut afficher un avertissement (Informations complémentaires > Exécuter quand même)." > notes.md
+            gh release create "v$ver" dist/AutoClic.exe dist/AutoClic-client.exe dist/SHA256.txt --title "Auto Clic $ver" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
