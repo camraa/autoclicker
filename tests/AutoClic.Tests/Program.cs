@@ -65,6 +65,17 @@ internal static class Program
         Check("même version : pas de mise à jour", !Updates.IsNewer(new Version(2, 7, 0), new Version(2, 7, 0)));
         Check("version plus ancienne : pas de mise à jour", !Updates.IsNewer(new Version(2, 6, 2), new Version(2, 7, 0)));
         Check("GitHub injoignable : pas de mise à jour", !Updates.IsNewer(null, new Version(2, 7, 0)));
+        string h1 = new string('a', 64), h2 = new string('B', 63) + "c";
+        string sums = h1 + "  AutoClic.exe\n" + h2 + " *AutoClic-client.exe\r\n";
+        Check("empreinte lue dans SHA256.txt", Updates.ExpectedHash(sums, "AutoClic.exe") == h1);
+        Check("empreinte (mode binaire *) mise en minuscules", Updates.ExpectedHash(sums, "AutoClic-client.exe") == new string('b', 63) + "c");
+        Check("fichier absent de SHA256.txt : rien", Updates.ExpectedHash(sums, "Autre.exe") == null);
+        Check("nom proche refusé", Updates.ExpectedHash(sums, "Clic.exe") == null);
+        Check("empreinte non hexadécimale refusée", Updates.ExpectedHash(new string('z', 64) + "  a.exe", "a.exe") == null);
+        var tmp = System.IO.Path.GetTempFileName();
+        System.IO.File.WriteAllText(tmp, "abc");
+        Check("SHA-256 d'un fichier", Updates.Sha256File(tmp) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        System.IO.File.Delete(tmp);
 
         Console.WriteLine();
         Console.WriteLine(_fails == 0 ? "TOUT EST OK" : $"{_fails} ÉCHEC(S)");

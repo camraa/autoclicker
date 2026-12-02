@@ -25,7 +25,15 @@ internal static class Program
 
         Paths.Init(args);
 
+        Updates.CleanupOld();      // ancien exe laissé par la mise à jour précédente
+
         using var mutex = new Mutex(true, MutexName, out bool firstInstance);
+        if (!firstInstance && Array.IndexOf(args, Updates.AfterUpdateArg) >= 0)
+        {
+            // Relancé par la mise à jour : on attend que l'ancienne version ait fini de se fermer
+            try { firstInstance = mutex.WaitOne(TimeSpan.FromSeconds(20)); }
+            catch (AbandonedMutexException) { firstInstance = true; }
+        }
         if (!firstInstance)
         {
             // Déjà lancé : on demande juste à l'autre d'afficher son menu
