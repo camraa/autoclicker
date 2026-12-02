@@ -37,7 +37,7 @@ internal sealed class TrayApp : ApplicationContext
         _itemToggle = new ToolStripMenuItem("Lancer", null, (_, _) => _engine.RequestToggle("menu de l'icône"));
         _itemPause = new ToolStripMenuItem("Pause 5 min", null, (_, _) => TogglePause());
         _itemSettings = new ToolStripMenuItem("Paramètres…", null, (_, _) => _menu.OpenSettings());
-        _itemUpdate = new ToolStripMenuItem("", null, (_, _) => OpenReleases()) { Visible = false };
+        _itemUpdate = new ToolStripMenuItem("", null, (_, _) => OnUpdateClicked()) { Visible = false };
         var menu = MacMenu.Create();
         menu.Items.Add(_itemUpdate);
         menu.Items.Add(_itemMenu);
@@ -60,7 +60,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _tray = new NotifyIcon { Icon = AppIcon.Small, ContextMenuStrip = menu, Visible = true };
         _tray.DoubleClick += (_, _) => ShowMenu();
-        _tray.BalloonTipClicked += (_, _) => { if (_announced != null) OpenReleases(); };
+        _tray.BalloonTipClicked += (_, _) => OnUpdateClicked();
         UpdateTray();
 
         _engine.RunningChanged += running => Post(() => OnRunningChanged(running));
@@ -170,14 +170,60 @@ internal sealed class TrayApp : ApplicationContext
             if (manual) Toast.Pop($"Auto Clic est à jour ({Updates.Current})", 2500);
             return;
         }
-        _itemUpdate.Text = $"Télécharger la version {latest}";
-        _itemUpdate.Visible = true;
-        if (manual) OpenReleases();
-        else if (_announced == null || latest > _announced)
-            _tray.ShowBalloonTip(10_000, $"Auto Clic {latest} est disponible",
-                "Clique ici pour la télécharger (tu as la " + Updates.Current + ").", ToolTipIcon.Info);
+        if (_updateStep != UpdateStep.None) return;            // déjà en cours ou prête
+        bool isNew = _announced == null || latest > _announced;
         _announced = latest;
+        _itemUpdate.Text = $"Installer la version {latest}";
+        _itemUpdate.Visible = true;
         Log.Info($"Mise à jour : version {latest} disponible (installée : {Updates.Current})");
+        if (manual) InstallUpdate();
+        else if (isNew)
+            _tray.ShowBalloonTip(10_000, $"Auto Clic {latest} est disponible",
+                "Clique ici pour l'installer (tu as la " + Updates.Current + ").", ToolTipIcon.Info);
+    }
+
+    enum UpdateStep { None, Downloading, Ready, Failed }
+    UpdateStep _updateStep = UpdateStep.None;
+
+    /// <summary>Clic sur l'entrée du menu ou sur la bulle : installer, redémarrer ou (après un échec) ouvrir la page.</summary>
+    void OnUpdateClicked()
+    {
+        if (_announced == null) return;
+        switch (_updateStep)
+        {
+            case UpdateStep.None: InstallUpdate(); break;
+            case UpdateStep.Ready: RestartForUpdate(); break;
+            case UpdateStep.Failed: OpenReleases(); break;
+        }
+    }
+
+    async void InstallUpdate()
+    {
+        if (_announced == null || _updateStep == UpdateStep.Downloading || _updateStep == UpdateStep.Ready) return;
+        Version v = _announced;
+        _updateStep = UpdateStep.Downloading;
+        _itemUpdate.Text = $"Téléchargement de la {v}…";
+        Toast.Pop($"Téléchargement d'Auto Clic {v}…", 2000);
+        var progress = new Progress<int>(p => { if (_updateStep == UpdateStep.Downloading) _itemUpdate.Text = $"Téléchargement de la {v}… {p} %"; });
+        string error = await Updates.InstallAsync(v, progress);
+        if (_quitting) return;
+        if (error != null)
+        {
+            _updateStep = UpdateStep.Failed;
+            _itemUpdate.Text = $"Télécharger la version {v} (page)";
+            Toast.Pop($"Mise à jour impossible : {error}", 4000);
+            return;
+        }
+        _updateStep = UpdateStep.Ready;
+        _itemUpdate.Text = $"Redémarrer pour passer à la {v}";
+        _tray.ShowBalloonTip(10_000, $"Auto Clic {v} est prête", "Clique ici pour redémarrer Auto Clic.", ToolTipIcon.Info);
+    }
+
+    void RestartForUpdate()
+    {
+        try { Updates.StartNewVersion(); }
+        catch (Exception ex) { Log.Error("redémarrage après mise à jour", ex); Toast.Pop("Relance impossible : relance Auto Clic à la main", 3000); return; }
+        Quit();
     }
 
     static void OpenReleases()
